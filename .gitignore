@@ -1,0 +1,7 @@
+node_modules/
+.local/
+dist/
+.dev.vars*
+.wrangler/
+providers.json
+!.gitignore
