@@ -1,11 +1,11 @@
-name: Admin template generation
+name: Hub
 on:
   workflow_dispatch:
     inputs:
       operation:
         required: true
         type: choice
-        options: [build]
+        options: [build, sync]
       worker:
         required: true
         type: string
@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.actor == github.repository_owner && github.ref == 'refs/heads/main' && inputs.worker == vars.CONFIG_ORIGIN
+    if: inputs.operation == 'build' && github.actor == github.repository_owner && github.ref == 'refs/heads/main' && inputs.worker == vars.CONFIG_ORIGIN
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -28,13 +28,27 @@ jobs:
       run:
         working-directory: hub
     steps:
+      - name: Resolve deployed converter
+        id: release
+        working-directory: .
+        env:
+          ORIGIN: ${{ vars.CONFIG_ORIGIN }}
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ vars.HUB_BRANCH }}
+        run: |
+          set -euo pipefail
+          rev=$(curl -fsS --proto '=https' --max-time 20 "$ORIGIN/version")
+          [[ "$rev" =~ ^[0-9a-f]{40}$ ]]
+          state=$(gh api "repos/qiujie8092916/clash-config-hub/compare/$rev...$BRANCH" --jq .status)
+          [[ "$state" == 'identical' || "$state" == 'ahead' ]]
+          echo "sha=$rev" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: qiujie8092916/clash-config-hub
-          ref: 6a9a3fe1e59eb83668c859229da2ea40431430ac
+          ref: ${{ steps.release.outputs.sha }}
           path: hub
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -53,3 +67,42 @@ jobs:
         env:
           HUB: ${{ vars.CONFIG_ORIGIN }}
           TASK: ${{ inputs.task }}
+  deploy:
+    if: inputs.operation == 'sync' && github.actor == github.repository_owner && github.ref == 'refs/heads/main' && inputs.worker == vars.CONFIG_ORIGIN
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      HUB_UPSTREAM: qiujie8092916/clash-config-hub
+      HUB_BRANCH: ${{ vars.HUB_BRANCH }}
+      REVIEWED: ${{ inputs.task }}
+    steps:
+      - name: Verify the approved revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$REVIEWED" =~ ^[a-f0-9]{40}$ ]]
+          test "$(gh api "repos/$HUB_UPSTREAM/commits/$HUB_BRANCH" --jq .sha)" = "$REVIEWED"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: qiujie8092916/clash-config-hub
+          ref: ${{ inputs.task }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: |
+          test "$(git rev-parse HEAD)" = "$REVIEWED"
+          npm ci --ignore-scripts --no-audit
+          npm run bundle
+      - name: Deploy reviewed revision
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          HUB_WORKER: unified-client-config
+          HUB_BUCKET: mihomo-private
+          RULES_REPO: ${{ github.repository }}
+          RULES_URL: https://raw.githubusercontent.com/qiujie8092916/ACL4ssr/refs/heads/main/ACL4SSR_Online_Country_Alt.ini
+        run: node scripts/deploy.mjs
