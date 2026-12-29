@@ -1,0 +1,55 @@
+name: Admin template generation
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        required: true
+        type: choice
+        options: [build]
+      worker:
+        required: true
+        type: string
+      task:
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: client-config-main
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.actor == github.repository_owner && github.ref == 'refs/heads/main' && inputs.worker == vars.CONFIG_ORIGIN
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: hub
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: qiujie8092916/clash-config-hub
+          ref: 6a9a3fe1e59eb83668c859229da2ea40431430ac
+          path: hub
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit
+      - name: Load local client preferences
+        env:
+          BASE: ${{ secrets.MIHOMO_BASE_B64 }}
+        run: |
+          set -euo pipefail
+          test -n "$BASE"
+          cp ../templates/{defaults.json,shadowrocket.conf} templates/
+          printf '%s' "$BASE" | base64 -d > templates/mihomo.yaml
+      - run: bash scripts/job.sh
+        env:
+          HUB: ${{ vars.CONFIG_ORIGIN }}
+          TASK: ${{ inputs.task }}

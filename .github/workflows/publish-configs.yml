@@ -11,7 +11,6 @@ on:
     paths:
       - ACL4SSR_Online_Country_Alt.ini
       - 'templates/**'
-      - .github/workflows/publish-configs.yml
 permissions:
   contents: read
 concurrency:
@@ -31,7 +30,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: qiujie8092916/clash-config-hub
-          ref: f2ee6459bf53aa019d22ef63cb1a3bbceffca56b
+          ref: 6a9a3fe1e59eb83668c859229da2ea40431430ac
           path: hub
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
