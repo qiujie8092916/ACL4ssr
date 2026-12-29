@@ -11,11 +11,6 @@ on:
     paths:
       - ACL4SSR_Online_Country_Alt.ini
       - 'templates/**'
-      - 'scripts/**'
-      - 'test/**'
-      - 'examples/**'
-      - 'package*.json'
-      - worker.mjs
       - .github/workflows/publish-configs.yml
 permissions:
   contents: read
@@ -26,33 +21,36 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: hub
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: qiujie8092916/clash-config-hub
+          ref: e72323f567fcb46bc0fc54e2328344bfdfb0e2ce
+          path: hub
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts
-      - name: Restore private DNS and TUN settings
+      - name: Load rules and client preferences
         env:
           BASE: ${{ secrets.MIHOMO_BASE_B64 }}
         run: |
           set -euo pipefail
           test -n "$BASE"
+          cp ../ACL4SSR_Online_Country_Alt.ini rules.ini
+          cp ../templates/{defaults.json,shadowrocket.conf} templates/
           printf '%s' "$BASE" | base64 -d > templates/mihomo.yaml
       - run: bash scripts/check.sh
-      - name: Publish one validated bundle
+      - name: Publish verified templates
         if: github.ref == 'refs/heads/main' && ((github.event_name == 'push' && vars.AUTO_PUBLISH == 'true') || inputs.publish)
         env:
           ENDPOINT: ${{ vars.CONFIG_ORIGIN }}
           TOKEN: ${{ secrets.PUBLISH_TOKEN }}
-        run: |
-          set -euo pipefail
-          [[ "$ENDPOINT" =~ ^https://[A-Za-z0-9.-]+$ && ${#TOKEN} -ge 32 ]]
-          result=$(curl --silent --show-error --fail --max-time 30 --proto '=https' \
-            --request PUT --header "Authorization: Bearer $TOKEN" \
-            --header 'Content-Type: application/json' --data-binary @dist/bundle.json \
-            "$ENDPOINT/admin/templates")
-          [[ "$result" == saved || "$result" == unchanged ]]
-
+        run: bash scripts/publish.sh
